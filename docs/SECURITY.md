@@ -23,18 +23,49 @@ Esto significa que incluso si un atacante obtiene la clave privada de la Pi:
 
 ### 2. Gate script con whitelist
 
-El script `jetbackup-ssh-gate.sh` valida `SSH_ORIGINAL_COMMAND` contra una whitelist:
+El script `jetbackup-ssh-gate.sh` acepta solo dos formas de comando, y las valida
+**contra la cadena completa**, anclada por ambos extremos (nunca por prefijo ni
+por subcadena):
 
 ```
-jetbackup5api -F getBackupJob ...
-jetbackup5api -F runBackupJobManually ...
-jetbackup5api -F listBackupJobs
-jetbackup5api -F listQueueGroups ...
-jetbackup5api -F stopQueueGroup ...
-echo ...
+echo "jetbackup-remote-ok"
+jetbackup5api -F <funcion autorizada> [-D "<k=v&k2=v2>"] [-O json]
 ```
+
+La lista es la retenida en `3d6270a` (`getBackupJob`,
+`runBackupJobManually`, `manageBackupJob`, `listBackupJobs`,
+`manageDestinationState`, `getDestination`, `listDestinations`,
+`listQueueGroups`, `getQueueGroup`, `listQueueItems`, `stopQueueGroup`,
+`clearQueue`, `listLogs`, `getLog`, `listLogItems`, `getLogItem`). Todos los
+call sites estan en `src/jetbackup_remote/jetbackup_api.py`; `listDestinations`
+no lo invoca el orquestador pero se conserva como funcion de diagnostico
+autorizada.
+
+`-D` se valida como **pares `clave=valor` unidos por `&`**: una o mas parejas,
+con claves y valores limitados a `A-Za-z0-9_.-` y el `&` como unico separador.
+Eso deja fuera los metacaracteres de shell (`;`, `|`, `&&`, `$( )`, backticks,
+saltos de linea, espacios), un `=` extra dentro de un valor, y cualquier
+contenido de `-D` que no sea una pareja: un `-D "--"`, que la CLI de JetBackup
+leeria como una opcion, no pasa la validacion. El valor de una pareja si puede
+empezar por `-` (`k=-v`): viaja dentro del argumento `-D` ya entrecomillado, no
+como opcion.
+
+Los identificadores que el orquestador envia (`job_id` de config, `_id` de
+queue group, log y log item) son ObjectIds hexadecimales o identificadores
+alfanumericos cortos, cubiertos por ese juego de caracteres. Un id fuera de el
+se **rechaza por diseño** (fail-closed): el gate no intenta adivinar.
+
+Tras validar, el gate reconstruye el argv y hace `exec` directo: **la cadena no
+se vuelve a interpretar por una shell**, asi que no hay sustitucion de comandos
+ni comandos encadenados posibles.
 
 Todo lo demas es **DENIED** y registrado via syslog.
+
+El registro es **informativo, nunca parte de la decision**: si `logger` no esta
+en el `PATH` del usuario de la clave, el gate deniega y permite igual, y las
+lineas de log se pierden. `jetbackup5api` si debe estar en el `PATH` del usuario
+o la llamada autorizada fallara con `127`. La sonda de conectividad, en cambio,
+no depende de nada externo: responde con el `printf` del propio shell.
 
 ### 3. Opciones SSH deshabilitadas
 
@@ -62,6 +93,11 @@ El servicio systemd usa:
 # Intentar comando no autorizado desde la Pi
 ssh -i /root/.ssh/id_ed25519 -p 51514 root@servidor "ls /"
 # Esperado: "ERROR: Command not allowed: ls /"
+
+# Intentar los casos del informe de disclosure AID-2739 (prefijo valido + metacaracter)
+ssh -i /root/.ssh/id_ed25519 -p 51514 root@servidor 'jetbackup5api -F listBackupJobs; id'
+ssh -i /root/.ssh/id_ed25519 -p 51514 root@servidor 'echo $(id -un)'
+# Esperado: "ERROR: Command not allowed" en ambos (nada se ejecuta)
 
 # Verificar en syslog del servidor
 journalctl -t jetbackup-ssh-gate | tail -5

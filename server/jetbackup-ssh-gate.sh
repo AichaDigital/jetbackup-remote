@@ -27,7 +27,8 @@ CMD="${SSH_ORIGINAL_COMMAND:-}"
 SRC_IP="${SSH_CLIENT:-unknown}"
 SRC_IP="${SRC_IP%% *}"
 
-# Functions the orchestrator calls (src/jetbackup_remote/jetbackup_api.py).
+# Authorized API functions: the whitelist retained from 3d6270a. Call sites
+# live in src/jetbackup_remote/jetbackup_api.py.
 ALLOWED_FUNCTIONS=(
     # Backup job functions
     getBackupJob
@@ -52,7 +53,10 @@ ALLOWED_FUNCTIONS=(
 )
 
 log() {
-    logger -t "$LOG_TAG" "$1"
+    # A failure to log must never change the gate's decision: without this,
+    # `set -e` would abort the denial before its message on a host without
+    # `logger` on PATH.
+    logger -t "$LOG_TAG" "$1" || true
 }
 
 deny() {
@@ -74,14 +78,26 @@ if [ "$CMD" = 'echo "jetbackup-remote-ok"' ]; then
     exec echo "jetbackup-remote-ok"
 fi
 
-# API call. The -D value charset is restricted on purpose: letters, digits,
-# underscore, equals, ampersand, dot and dash. The structural `-D "..."` and
-# `-O json` parts are validated literally, so `&` is only ever reached inside
-# the quotes that the regex demands.
+# API call. The charset of the -D value is the narrow one, and the structure is
+# checked separately by `valid_params` because a POSIX ERE has no
+# non-capturing groups: folding the `key=value` repetition into this regex
+# would add a capture group and shift the index of the `-O json` one.
 API_RE='^jetbackup5api -F ([A-Za-z][A-Za-z0-9]*)( -D "([A-Za-z0-9_=&.-]+)")?( -O json)?$'
 
+# A -D value is one or more `key=value` pairs joined by `&`: an empty key, a
+# dangling or doubled separator (`a=b&`, `a&&b`) or an extra `=` in the value is
+# rejected, so a bare dash-prefixed token can never reach the API binary as an
+# option. Matched whole, so the trailing `&` cannot be lost to word splitting.
+valid_params() {
+    [[ "$1" =~ ^[A-Za-z0-9_.-]+=[A-Za-z0-9_.-]*(&[A-Za-z0-9_.-]+=[A-Za-z0-9_.-]*)*$ ]]
+}
+
 if [[ "$CMD" =~ $API_RE ]]; then
+    # BASH_REMATCH is global: copy it before any other `=~` runs, or a helper
+    # called below (valid_params) would overwrite these groups.
     api_function="${BASH_REMATCH[1]}"
+    api_params="${BASH_REMATCH[3]:-}"
+    api_json="${BASH_REMATCH[4]:-}"
     function_allowed=false
     for candidate in "${ALLOWED_FUNCTIONS[@]}"; do
         if [ "$api_function" = "$candidate" ]; then
@@ -91,10 +107,13 @@ if [[ "$CMD" =~ $API_RE ]]; then
     done
     if [ "$function_allowed" = true ]; then
         argv=(jetbackup5api -F "$api_function")
-        if [ -n "${BASH_REMATCH[3]:-}" ]; then
-            argv+=(-D "${BASH_REMATCH[3]}")
+        if [ -n "$api_params" ]; then
+            if ! valid_params "$api_params"; then
+                deny
+            fi
+            argv+=(-D "$api_params")
         fi
-        if [ -n "${BASH_REMATCH[4]:-}" ]; then
+        if [ -n "$api_json" ]; then
             argv+=(-O json)
         fi
         log "ALLOWED: $CMD from $SRC_IP"

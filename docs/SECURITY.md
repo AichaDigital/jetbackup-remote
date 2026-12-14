@@ -32,19 +32,37 @@ echo "jetbackup-remote-ok"
 jetbackup5api -F <funcion autorizada> [-D "<k=v&k2=v2>"] [-O json]
 ```
 
-Las funciones autorizadas son las que el orquestador llama de verdad
-(`getBackupJob`, `runBackupJobManually`, `manageBackupJob`, `listBackupJobs`,
+La lista es la retenida en `3d6270a` (`getBackupJob`,
+`runBackupJobManually`, `manageBackupJob`, `listBackupJobs`,
 `manageDestinationState`, `getDestination`, `listDestinations`,
 `listQueueGroups`, `getQueueGroup`, `listQueueItems`, `stopQueueGroup`,
-`clearQueue`, `listLogs`, `getLog`, `listLogItems`, `getLogItem`).
+`clearQueue`, `listLogs`, `getLog`, `listLogItems`, `getLogItem`). Todos los
+call sites estan en `src/jetbackup_remote/jetbackup_api.py`; `listDestinations`
+no lo invoca el orquestador pero se conserva como funcion de diagnostico
+autorizada.
 
-El valor de `-D` solo admite `A-Za-z0-9_=&.-`; el resto de metacaracteres de
-shell (`;`, `|`, `&&`, `$( )`, backticks, saltos de linea, espacios) quedan
-fuera de la forma aceptada. Tras validar, el gate reconstruye el argv y hace
-`exec` directo: **la cadena no se vuelve a interpretar por una shell**, asi que
-no hay sustitucion de comandos ni comandos encadenados posibles.
+`-D` se valida como **pares `clave=valor` unidos por `&`**: una o mas parejas,
+con claves y valores limitados a `A-Za-z0-9_.-` y el `&` como unico separador.
+Eso deja fuera, ademas de los metacaracteres de shell (`;`, `|`, `&&`, `$( )`,
+backticks, saltos de linea, espacios), cualquier valor que empiece por `-` y
+cualquier `=` extra dentro de un valor: un `-D "--"`, que la CLI de JetBackup
+leeria como una opcion, no pasa la validacion.
+
+Los identificadores que el orquestador envia (`job_id` de config, `_id` de
+queue group, log y log item) son ObjectIds hexadecimales o identificadores
+alfanumericos cortos, cubiertos por ese juego de caracteres. Un id fuera de el
+se **rechaza por diseño** (fail-closed): el gate no intenta adivinar.
+
+Tras validar, el gate reconstruye el argv y hace `exec` directo: **la cadena no
+se vuelve a interpretar por una shell**, asi que no hay sustitucion de comandos
+ni comandos encadenados posibles.
 
 Todo lo demas es **DENIED** y registrado via syslog.
+
+El registro es **informativo, nunca parte de la decision**: si `logger` no esta
+en el `PATH` del usuario de la clave, el gate deniega y permite igual, y las
+lineas de log se pierden. `jetbackup5api` si debe estar en el `PATH` del usuario
+o la llamada autorizada fallara con `127`.
 
 ### 3. Opciones SSH deshabilitadas
 

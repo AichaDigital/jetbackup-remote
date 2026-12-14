@@ -17,12 +17,12 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 GATE = REPO_ROOT / "server" / "jetbackup-ssh-gate.sh"
 BASH = shutil.which("bash")
 
-API_STUB = """#!/usr/bin/env bash
+API_STUB = """#!/bin/bash
 printf '%s\\n' "$@" > "$JETBACKUP_ARGS_FILE"
 printf '{"success":1,"data":{}}\\n'
 """
 
-LOGGER_STUB = """#!/usr/bin/env bash
+LOGGER_STUB = """#!/bin/bash
 printf '%s\\n' "$*" >> "$JETBACKUP_LOG_FILE"
 """
 
@@ -36,8 +36,15 @@ class SshGateTest(unittest.TestCase):
         self.tmp = pathlib.Path(self._tmp.name)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        for name, body in (("jetbackup5api", API_STUB), ("logger", LOGGER_STUB)):
-            stub = self.bin / name
+        # `logger` lives in its own directory so a test can hand the gate a
+        # PATH that resolves the API binary but not syslog.
+        self.logger_bin = self.tmp / "logger-bin"
+        self.logger_bin.mkdir()
+        for directory, name, body in (
+            (self.bin, "jetbackup5api", API_STUB),
+            (self.logger_bin, "logger", LOGGER_STUB),
+        ):
+            stub = directory / name
             stub.write_text(body)
             stub.chmod(0o755)
         self.args_file = self.tmp / "argv"
@@ -47,13 +54,16 @@ class SshGateTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def run_gate(self, command):
+    def run_gate(self, command, path_override=None):
         env = os.environ.copy()
         env.update(
             {
                 "SSH_ORIGINAL_COMMAND": command,
                 "SSH_CLIENT": "203.0.113.9 41234 22",
-                "PATH": os.pathsep.join([str(self.bin), env.get("PATH", "")]),
+                "PATH": path_override
+                or os.pathsep.join(
+                    [str(self.logger_bin), str(self.bin), env.get("PATH", "")]
+                ),
                 "JETBACKUP_ARGS_FILE": str(self.args_file),
                 "JETBACKUP_LOG_FILE": str(self.log_file),
             }
@@ -98,6 +108,25 @@ class SshGateTest(unittest.TestCase):
 
     def test_api_call_without_params_is_accepted(self):
         self.assert_allowed("jetbackup5api -F listBackupJobs -O json")
+        self.assertEqual(
+            self.received_argv(),
+            ["-F", "listBackupJobs", "-O", "json"],
+        )
+        self.assertIn("ALLOWED:", self.gate_log())
+
+    def test_decision_does_not_depend_on_logger(self):
+        """A host without `logger` on PATH must still deny and still allow."""
+        result = self.run_gate(
+            "jetbackup5api -F listBackupJobs; id", path_override=str(self.bin)
+        )
+        self.assertEqual(result.returncode, 1, msg=result.stderr)
+        self.assertIn("ERROR: Command not allowed", result.stderr)
+        self.assertIsNone(self.received_argv())
+
+        result = self.run_gate(
+            "jetbackup5api -F listBackupJobs -O json", path_override=str(self.bin)
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertEqual(
             self.received_argv(),
             ["-F", "listBackupJobs", "-O", "json"],
@@ -218,6 +247,14 @@ class SshGateTest(unittest.TestCase):
         self.assert_denied(
             "jetbackup5api -F manageBackupJob -D _id=abc -O json"
         )
+
+    def test_params_must_be_key_value_pairs(self):
+        """A bare dash-prefixed value must not reach the API binary as an option."""
+        self.assert_denied('jetbackup5api -F getBackupJob -D "--" -O json')
+        self.assert_denied('jetbackup5api -F getBackupJob -D "junk" -O json')
+        self.assert_denied('jetbackup5api -F getBackupJob -D "=abc" -O json')
+        self.assert_denied('jetbackup5api -F getBackupJob -D "_id=abc&" -O json')
+        self.assert_denied('jetbackup5api -F getBackupJob -D "_id=a=b" -O json')
 
 
 if __name__ == "__main__":

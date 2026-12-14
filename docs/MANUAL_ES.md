@@ -347,7 +347,7 @@ El script `jetbackup-ssh-gate.sh` valida `SSH_ORIGINAL_COMMAND` contra una lista
 
 Funciones autorizadas: `getBackupJob`, `runBackupJobManually`, `manageBackupJob`, `listBackupJobs`, `manageDestinationState`, `getDestination`, `listDestinations`, `listQueueGroups`, `getQueueGroup`, `listQueueItems`, `stopQueueGroup`, `clearQueue`, `listLogs`, `getLog`, `listLogItems`, `getLogItem`.
 
-`-D` se valida como pares `clave=valor` unidos por `&`, con claves y valores limitados a `A-Za-z0-9_.-` y el `&` como único separador; un valor que empiece por `-` o un `=` extra dentro de un valor se rechazan. Los identificadores que envía el orquestador (ObjectIds hexadecimales y ids alfanuméricos) caben en ese juego de caracteres; cualquier otro se rechaza por diseño. Tras validar, el gate reconstruye el argv y lo ejecuta con `exec` directo, sin volver a pasar la cadena por una shell: `;`, `|`, `&&`, `$( )`, backticks y saltos de línea no se ejecutan nunca.
+`-D` se valida como pares `clave=valor` unidos por `&`, con claves y valores limitados a `A-Za-z0-9_.-` y el `&` como único separador; un `=` extra dentro de un valor o un contenido que no sea una pareja se rechazan. Los identificadores que envía el orquestador (ObjectIds hexadecimales y ids alfanuméricos) caben en ese juego de caracteres; cualquier otro se rechaza por diseño. Tras validar, el gate reconstruye el argv y lo ejecuta con `exec` directo, sin volver a pasar la cadena por una shell: `;`, `|`, `&&`, `$( )`, backticks y saltos de línea no se ejecutan nunca.
 
 Todo lo demás es **DENIED** y registrado vía syslog.
 

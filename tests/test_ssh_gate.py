@@ -114,6 +114,12 @@ class SshGateTest(unittest.TestCase):
         )
         self.assertIn("ALLOWED:", self.gate_log())
 
+    def test_connectivity_probe_needs_nothing_from_path(self):
+        """The probe answers from the shell itself, not from an `echo` binary."""
+        result = self.run_gate('echo "jetbackup-remote-ok"', path_override=str(self.bin))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(result.stdout, "jetbackup-remote-ok\n")
+
     def test_decision_does_not_depend_on_logger(self):
         """A host without `logger` on PATH must still deny and still allow."""
         result = self.run_gate(

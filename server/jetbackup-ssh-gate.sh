@@ -72,10 +72,13 @@ if [ -z "$CMD" ]; then
     exit 1
 fi
 
-# Connectivity probe: the exact string sent by test_connection().
+# Connectivity probe: the exact string sent by test_connection(). `printf` is a
+# shell builtin, so the answer does not depend on an `echo` on PATH (`exec echo`
+# would search for a binary instead of using the builtin).
 if [ "$CMD" = 'echo "jetbackup-remote-ok"' ]; then
     log "ALLOWED: $CMD from $SRC_IP"
-    exec echo "jetbackup-remote-ok"
+    printf '%s\n' 'jetbackup-remote-ok'
+    exit 0
 fi
 
 # API call. The charset of the -D value is the narrow one, and the structure is

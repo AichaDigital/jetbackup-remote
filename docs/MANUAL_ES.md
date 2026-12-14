@@ -340,14 +340,14 @@ La clave SSH de la Pi está restringida en cada servidor mediante `command=` en 
 
 **2. Gate script con whitelist**
 
-El script `jetbackup-ssh-gate.sh` valida `SSH_ORIGINAL_COMMAND` contra una lista blanca:
+El script `jetbackup-ssh-gate.sh` valida `SSH_ORIGINAL_COMMAND` contra una lista blanca, **comparando la cadena completa** (anclada por ambos extremos, nunca por prefijo). Solo acepta dos formas:
 
-- `jetbackup5api -F getBackupJob` — consultar estado
-- `jetbackup5api -F runBackupJobManually` — disparar backup
-- `jetbackup5api -F listBackupJobs` — listar trabajos
-- `jetbackup5api -F listQueueGroups` — consultar colas
-- `jetbackup5api -F stopQueueGroup` — detener cola
-- `echo` — test de conectividad
+- `echo "jetbackup-remote-ok"` — test de conectividad (cadena exacta)
+- `jetbackup5api -F <función autorizada> [-D "<k=v&k2=v2>"] [-O json]` — llamadas a la API
+
+Funciones autorizadas: `getBackupJob`, `runBackupJobManually`, `manageBackupJob`, `listBackupJobs`, `manageDestinationState`, `getDestination`, `listDestinations`, `listQueueGroups`, `getQueueGroup`, `listQueueItems`, `stopQueueGroup`, `clearQueue`, `listLogs`, `getLog`, `listLogItems`, `getLogItem`.
+
+El valor de `-D` admite solo `A-Za-z0-9_=&.-`. Tras validar, el gate reconstruye el argv y lo ejecuta con `exec` directo, sin volver a pasar la cadena por una shell: `;`, `|`, `&&`, `$( )`, backticks y saltos de línea no se ejecutan nunca.
 
 Todo lo demás es **DENIED** y registrado vía syslog.
 

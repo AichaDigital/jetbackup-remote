@@ -23,16 +23,26 @@ Esto significa que incluso si un atacante obtiene la clave privada de la Pi:
 
 ### 2. Gate script con whitelist
 
-El script `jetbackup-ssh-gate.sh` valida `SSH_ORIGINAL_COMMAND` contra una whitelist:
+El script `jetbackup-ssh-gate.sh` acepta solo dos formas de comando, y las valida
+**contra la cadena completa**, anclada por ambos extremos (nunca por prefijo ni
+por subcadena):
 
 ```
-jetbackup5api -F getBackupJob ...
-jetbackup5api -F runBackupJobManually ...
-jetbackup5api -F listBackupJobs
-jetbackup5api -F listQueueGroups ...
-jetbackup5api -F stopQueueGroup ...
-echo ...
+echo "jetbackup-remote-ok"
+jetbackup5api -F <funcion autorizada> [-D "<k=v&k2=v2>"] [-O json]
 ```
+
+Las funciones autorizadas son las que el orquestador llama de verdad
+(`getBackupJob`, `runBackupJobManually`, `manageBackupJob`, `listBackupJobs`,
+`manageDestinationState`, `getDestination`, `listDestinations`,
+`listQueueGroups`, `getQueueGroup`, `listQueueItems`, `stopQueueGroup`,
+`clearQueue`, `listLogs`, `getLog`, `listLogItems`, `getLogItem`).
+
+El valor de `-D` solo admite `A-Za-z0-9_=&.-`; el resto de metacaracteres de
+shell (`;`, `|`, `&&`, `$( )`, backticks, saltos de linea, espacios) quedan
+fuera de la forma aceptada. Tras validar, el gate reconstruye el argv y hace
+`exec` directo: **la cadena no se vuelve a interpretar por una shell**, asi que
+no hay sustitucion de comandos ni comandos encadenados posibles.
 
 Todo lo demas es **DENIED** y registrado via syslog.
 
@@ -62,6 +72,11 @@ El servicio systemd usa:
 # Intentar comando no autorizado desde la Pi
 ssh -i /root/.ssh/id_ed25519 -p 51514 root@servidor "ls /"
 # Esperado: "ERROR: Command not allowed: ls /"
+
+# Intentar los casos del informe de disclosure AID-2739 (prefijo valido + metacaracter)
+ssh -i /root/.ssh/id_ed25519 -p 51514 root@servidor 'jetbackup5api -F listBackupJobs; id'
+ssh -i /root/.ssh/id_ed25519 -p 51514 root@servidor 'echo $(id -un)'
+# Esperado: "ERROR: Command not allowed" en ambos (nada se ejecuta)
 
 # Verificar en syslog del servidor
 journalctl -t jetbackup-ssh-gate | tail -5

@@ -21,6 +21,21 @@ Esto significa que incluso si un atacante obtiene la clave privada de la Pi:
 - **No puede crear tuneles** ni reenviar puertos
 - **Solo puede ejecutar** funciones de la API JetBackup5 autorizadas
 
+**Prerequisito: el servidor no acepta entorno controlado por el cliente.** Esta
+capa (y el gate de la siguiente) solo protegen mientras sshd no acepte variables
+de entorno del cliente: `PermitUserEnvironment no` (default) y un `AcceptEnv` que
+no incluya `BASH_ENV` ni similares (el default de OpenSSH no los acepta; el
+`AcceptEnv LANG LC_*` de Debian/Ubuntu tampoco los cubre). Medido en local
+(2026-12-15): con `BASH_ENV` aceptado, bash no interactivo lo lee **antes** de
+ejecutar el comando forzado, es decir, antes del gate — el codigo inyectado corre
+en el shell del usuario sin pasar por ninguna validacion. El gate no puede
+mitigar ese vector; la mitigacion es de configuracion de sshd. Verificar con:
+
+```bash
+# En cada servidor (esperado: PermitUserEnvironment no, sin BASH_ENV en AcceptEnv)
+sshd -T | grep -E 'acceptenv|permituserenvironment'
+```
+
 ### 2. Gate script con whitelist
 
 El script `jetbackup-ssh-gate.sh` acepta solo dos formas de comando, y las valida
@@ -41,6 +56,13 @@ call sites estan en `src/jetbackup_remote/jetbackup_api.py`; `listDestinations`
 no lo invoca el orquestador pero se conserva como funcion de diagnostico
 autorizada.
 
+**El whitelist restringe funciones, no parametros.** La validacion de `-D`
+acepta cualquier pareja `clave=valor` dentro del juego de caracteres, para
+cualquier funcion de la lista: si JetBackup soporta una accion destructiva para
+una funcion autorizada (p. ej. `manageBackupJob` con `action=delete`), esa
+accion pasa el gate. Autorizar parametros por funcion es una decision abierta
+(AID-2739); hoy el contrato del gate es de forma, no de semantica.
+
 `-D` se valida como **pares `clave=valor` unidos por `&`**: una o mas parejas,
 con claves y valores limitados a `A-Za-z0-9_.-` y el `&` como unico separador.
 Eso deja fuera los metacaracteres de shell (`;`, `|`, `&&`, `$( )`, backticks,
@@ -53,7 +75,11 @@ como opcion.
 Los identificadores que el orquestador envia (`job_id` de config, `_id` de
 queue group, log y log item) son ObjectIds hexadecimales o identificadores
 alfanumericos cortos, cubiertos por ese juego de caracteres. Un id fuera de el
-se **rechaza por diseño** (fail-closed): el gate no intenta adivinar.
+se **rechaza por diseño** (fail-closed): el gate no intenta adivinar. Desde la
+v0.3.2, `job_id` y `destination_id` se validan ademas **al cargar la
+configuracion** (`_require_gate_charset` en `config.py`): un error tipografico
+falla en `jetbackup-remote validate`, no a las 00:01 en produccion. Los `_id`
+que devuelve la API no pueden prevalidarse: siguen fail-closed en el gate.
 
 Tras validar, el gate reconstruye el argv y hace `exec` directo: **la cadena no
 se vuelve a interpretar por una shell**, asi que no hay sustitucion de comandos

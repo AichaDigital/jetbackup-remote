@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -12,6 +13,21 @@ from .models import Server, Job, JobType
 class ConfigError(Exception):
     """Raised when configuration is invalid."""
     pass
+
+# Identifiers must survive the SSH gate's `-D` charset (A-Za-z0-9_.-): the
+# gate rejects anything else at runtime (fail-closed), so reject it here, at
+# load time, with a nameable error instead of a failed run at 00:01.
+_GATE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _require_gate_charset(field_name: str, value: str) -> str:
+    """Validate an identifier against the SSH gate's `-D` charset."""
+    if not _GATE_ID_RE.fullmatch(value):
+        raise ConfigError(
+            f"{field_name} '{value}' contains characters outside the SSH "
+            "gate charset (allowed: A-Za-z0-9_.-)"
+        )
+    return value
 
 
 @dataclass
@@ -97,7 +113,10 @@ def _parse_server(name: str, data: dict) -> Server:
         user=data.get("user", "root"),
         ssh_key=data.get("ssh_key"),
         ssh_timeout=data.get("ssh_timeout", 30),
-        destination_id=data.get("destination_id"),
+        destination_id=(
+            _require_gate_charset("destination_id", data["destination_id"])
+            if data.get("destination_id") is not None else None
+        ),
     )
 
 
@@ -105,6 +124,7 @@ def _parse_job(data: dict, server_names: set) -> Job:
     """Parse a job definition from config dict."""
     if "job_id" not in data:
         raise ConfigError("Job missing required field 'job_id'")
+    _require_gate_charset("job_id", data["job_id"])
     if "server" not in data:
         raise ConfigError(f"Job '{data.get('job_id', '?')}' missing required field 'server'")
 

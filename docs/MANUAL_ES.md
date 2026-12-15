@@ -338,6 +338,11 @@ La clave SSH de la Pi está restringida en cada servidor mediante `command=` en 
 - No puede crear túneles ni reenviar puertos
 - Solo puede ejecutar funciones autorizadas de la API JetBackup5
 
+Estas garantias requieren que el servidor no acepte entorno del cliente
+(`PermitUserEnvironment no` y sin `BASH_ENV` en `AcceptEnv`, los defaults):
+con `BASH_ENV` aceptado, bash lo lee antes del comando forzado y el gate no
+interviene. Ver `docs/SECURITY.md`.
+
 **2. Gate script con whitelist**
 
 El script `jetbackup-ssh-gate.sh` valida `SSH_ORIGINAL_COMMAND` contra una lista blanca, **comparando la cadena completa** (anclada por ambos extremos, nunca por prefijo). Solo acepta dos formas:

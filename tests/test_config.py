@@ -544,5 +544,53 @@ class TestConfigV030(unittest.TestCase):
             self._write_and_load(data)
 
 
+
+class TestGateCharsetValidation(unittest.TestCase):
+    """Config IDs are validated at load time against the SSH gate charset."""
+
+    def _load(self, data):
+        path = _write_config(data)
+        return load_config(path)
+
+    def test_job_id_with_metacharacter_rejected(self):
+        with self.assertRaises(ConfigError) as ctx:
+            self._load({
+                "servers": {"srv1": {"host": "srv1.example.com"}},
+                "jobs": [{"job_id": "x&evil=1", "server": "srv1"}],
+            })
+        self.assertIn("job_id", str(ctx.exception))
+
+    def test_job_id_with_space_rejected(self):
+        with self.assertRaises(ConfigError) as ctx:
+            self._load({
+                "servers": {"srv1": {"host": "srv1.example.com"}},
+                "jobs": [{"job_id": "job 1", "server": "srv1"}],
+            })
+        self.assertIn("job_id", str(ctx.exception))
+
+    def test_destination_id_with_metacharacter_rejected(self):
+        with self.assertRaises(ConfigError) as ctx:
+            self._load({
+                "servers": {"srv1": {"host": "h", "destination_id": "dest;x"}},
+                "jobs": [{"job_id": "a", "server": "srv1"}],
+            })
+        self.assertIn("destination_id", str(ctx.exception))
+
+    def test_valid_ids_accepted(self):
+        cfg = self._load({
+            "servers": {"srv1": {"host": "h", "destination_id": "67077f2f-abc-123"}},
+            "jobs": [{"job_id": "67077f2f.abc_123", "server": "srv1"}],
+        })
+        self.assertEqual(cfg.jobs[0].job_id, "67077f2f.abc_123")
+        self.assertEqual(cfg.servers["srv1"].destination_id, "67077f2f-abc-123")
+
+    def test_destination_id_still_optional(self):
+        cfg = self._load({
+            "servers": {"srv1": {"host": "h"}},
+            "jobs": [{"job_id": "a", "server": "srv1"}],
+        })
+        self.assertIsNone(cfg.servers["srv1"].destination_id)
+
+
 if __name__ == "__main__":
     unittest.main()

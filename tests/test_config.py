@@ -560,6 +560,14 @@ class TestGateCharsetValidation(unittest.TestCase):
             })
         self.assertIn("job_id", str(ctx.exception))
 
+    def test_job_id_non_string_rejected_as_config_error(self):
+        with self.assertRaises(ConfigError) as ctx:
+            self._load({
+                "servers": {"srv1": {"host": "srv1.example.com"}},
+                "jobs": [{"job_id": 123, "server": "srv1"}],
+            })
+        self.assertIn("job_id", str(ctx.exception))
+
     def test_job_id_with_space_rejected(self):
         with self.assertRaises(ConfigError) as ctx:
             self._load({

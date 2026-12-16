@@ -22,6 +22,10 @@ _GATE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 def _require_gate_charset(field_name: str, value: str) -> str:
     """Validate an identifier against the SSH gate's `-D` charset."""
+    if not isinstance(value, str):
+        raise ConfigError(
+            f"{field_name} must be a string, got {type(value).__name__}"
+        )
     if not _GATE_ID_RE.fullmatch(value):
         raise ConfigError(
             f"{field_name} '{value}' contains characters outside the SSH "

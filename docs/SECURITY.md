@@ -58,10 +58,13 @@ autorizada.
 
 **El whitelist restringe funciones, no parametros.** La validacion de `-D`
 acepta cualquier pareja `clave=valor` dentro del juego de caracteres, para
-cualquier funcion de la lista: si JetBackup soporta una accion destructiva para
-una funcion autorizada (p. ej. `manageBackupJob` con `action=delete`), esa
-accion pasa el gate. Autorizar parametros por funcion es una decision abierta
-(AID-2739); hoy el contrato del gate es de forma, no de semantica.
+cualquier funcion de la lista. Si JetBackup soportara una accion destructiva
+dentro de una funcion autorizada, esa accion pasaria el gate; el contrato del
+gate es de forma, no de semantica. En la practica (doc oficial v5.4,
+https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html), las
+acciones destructivas son funciones aparte fuera de la lista (`deleteBackupJob`,
+`deleteDestination`, `deleteSnapshot`): `manageBackupJob` solo admite
+`action=create|modify`, y el borrado no viaja como parametro.
 
 `-D` se valida como **pares `clave=valor` unidos por `&`**: una o mas parejas,
 con claves y valores limitados a `A-Za-z0-9_.-` y el `&` como unico separador.

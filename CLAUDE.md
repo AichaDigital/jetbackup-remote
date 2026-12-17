@@ -73,6 +73,14 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 
 ## Lecciones aprendidas
 
+### 2026-12-16 — manageBackupJob no soporta action=delete; el borrado es otra función fuera del whitelist del gate
+
+**Contexto:** jetbackup-remote — revisión adversarial AID-2739 del gate SSH (ronda 4, ejemplo hipotético refutado)
+**Problema:** La ronda 4 asumía que `manageBackupJob action=delete` podría borrar jobs pasando el gate, lo que abría una decisión de autorización de parámetros por función.
+**Causa raíz:** Se asumió la semántica de `action` sin verificarla contra la doc oficial. La doc de JetBackup v5.4 (docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) confirma que `action` solo admite `create|modify`; `action=delete` no existe (mismo patrón silencioso que `editBackupJob`: rc=0 sin efecto). El borrado real del job es `deleteBackupJob`, y `deleteDestination`/`deleteSnapshot` son igualmente funciones aparte — ninguna en el whitelist del gate.
+**Solución:** Sin cambio de código: la superficie mutante dentro del whitelist (create/modify de jobs, stop/clear de cola, estado de destinos) coincide con el contrato del orquestador. `docs/SECURITY.md` corregido en el commit 69b62ed (PR #3, ronda 6 del gate PASS).
+**Regla derivada:** Antes de decidir cualquier autorización de parámetros de la API, verificar los valores posibles en la doc oficial (docs.jetbackup.com). Las operaciones destructivas son funciones `delete*` separadas, nunca un `action=` — el whitelist de funciones del gate ya las excluye por diseño.
+
 ### 2026-02-14 — Funciones list de API devolvían dict en vez de lista
 
 **Contexto:** jetbackup_api.py — `list_queue_groups`, `list_queue_items`, `list_logs`, `list_log_items`
